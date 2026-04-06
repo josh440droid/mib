@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="om">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Michuu Bingo - Buy & Play</title>
+    <!-- Telegram Mini App SDK -->
+    <script src="https://telegram.org"></script>
+    <style>
+        :root {
+            --tg-bg: #000000;
+            --bingo-red: #ff0000;
+            --white: #ffffff;
+            --gray: #222222;
+        }
+
+        body {
+            background-color: var(--tg-bg);
+            color: var(--white);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            user-select: none;
+        }
+
+        /* 1. SELECTION SCREEN (Kaardii Bitachuu) */
+        #selection-screen { width: 100%; display: block; text-align: center; }
+        
+        .header { margin-bottom: 20px; }
+        .header h1 { color: var(--bingo-red); font-size: 2.5rem; letter-spacing: 5px; margin: 0; }
+        
+        .ticket-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 15px;
+        }
+
+        .ticket {
+            background: var(--gray);
+            border: 2px solid var(--bingo-red);
+            border-radius: 12px;
+            padding: 15px;
+            cursor: pointer;
+            transition: transform 0.2s;
+            box-shadow: 0 4px 10px rgba(255, 0, 0, 0.2);
+        }
+
+        .ticket:active { transform: scale(0.95); }
+        .ticket h3 { margin: 0; color: var(--white); }
+        .ticket p { margin: 5px 0 0; color: var(--bingo-red); font-weight: bold; }
+
+        /* 2. GAME SCREEN (Boordii Taphaa) */
+        #game-screen { width: 100%; display: none; flex-direction: column; align-items: center; }
+
+        .bingo-card {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+            background-color: var(--bingo-red);
+            padding: 8px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 360px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .cell {
+            background: white;
+            color: black;
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            font-size: 1.2rem;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .cell.marked {
+            background: #333 !important;
+            color: white !important;
+            position: relative;
+        }
+
+        .cell.marked::after {
+            content: "";
+            position: absolute;
+            width: 75%; height: 75%;
+            border: 2px solid var(--bingo-red);
+            border-radius: 50%;
+        }
+
+        /* Draw Area */
+        .draw-area { margin-top: 30px; text-align: center; }
+        #ball {
+            width: 70px; height: 70px;
+            background: white;
+            color: var(--bingo-red);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.2rem;
+            font-weight: 900;
+            border: 4px solid var(--bingo-red);
+            margin: 0 auto 15px;
+        }
+
+        .btn-draw {
+            background: var(--bingo-red);
+            color: white;
+            border: none;
+            padding: 12px 40px;
+            border-radius: 25px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- SCREEN 1: SELECTION -->
+    <div id="selection-screen">
+        <div class="header">
+            <h1>MICHUU BINGO</h1>
+            <p>Select a ticket to join the game</p>
+        </div>
+        <div class="ticket-grid">
+            <div class="ticket" onclick="buyCard('#1001', 5)"><h3>Card #1001</h3><p>5 ETB</p></div>
+            <div class="ticket" onclick="buyCard('#1002', 5)"><h3>Card #1002</h3><p>5 ETB</p></div>
+            <div class="ticket" onclick="buyCard('#1003', 10)"><h3>Card #1003</h3><p>10 ETB</p></div>
+            <div class="ticket" onclick="buyCard('#1004', 10)"><h3>Card #1004</h3><p>10 ETB</p></div>
+        </div>
+    </div>
+
+    <!-- SCREEN 2: GAMEPLAY -->
+    <div id="game-screen">
+        <h2 id="card-id" style="color:var(--bingo-red)">--</h2>
+        <div class="bingo-card" id="bingo-board"></div>
+        <div class="draw-area">
+            <div id="ball">--</div>
+            <button class="btn-draw" onclick="drawBall()">LAKKOOFSA FIDI</button>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+
+        let numbersPool = Array.from({length: 75}, (_, i) => i + 1);
+
+        // Function: Buy Ticket
+        function buyCard(id, price) {
+            tg.showConfirm(`Do you want to buy ${id} for ${price} ETB?`, (ok) => {
+                if (ok) {
+                    if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+                    document.getElementById('selection-screen').style.display = 'none';
+                    document.getElementById('game-screen').style.display = 'flex';
+                    document.getElementById('card-id').innerText = id;
+                    generateBingoCard();
+                }
+            });
+        }
+
+        // Function: Generate 5x5 Card
+        function generateBingoCard() {
+            const board = document.getElementById('bingo-board');
+            board.innerHTML = "";
+            let cols = [];
+            for (let i = 0; i < 5; i++) {
+                let range = Array.from({length: 15}, (_, j) => (i * 15) + j + 1);
+                cols.push(range.sort(() => Math.random() - 0.5).slice(0, 5));
+            }
+            for (let r = 0; r < 5; r++) {
+                for (let c = 0; c < 5; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    if (r === 2 && c === 2) {
+                        cell.innerText = "FREE";
+                        cell.classList.add('marked');
+                    } else {
+                        cell.innerText = cols[c][r];
+                        cell.onclick = function() {
+                            this.classList.toggle('marked');
+                            if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+                        }
+                    }
+                    board.appendChild(cell);
+                }
+            }
+        }
+
+        // Function: Draw Number
+        function drawBall() {
+            if (numbersPool.length === 0) return;
+            const idx = Math.floor(Math.random() * numbersPool.length);
+            const val = numbersPool.splice(idx, 1);
+            document.getElementById('ball').innerText = val;
+            if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        }
+    </script>
+</body>
+</html>
